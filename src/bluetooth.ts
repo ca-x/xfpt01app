@@ -1,24 +1,12 @@
-import { Central, parseUuid, type ScanStream } from 'nsh-bluetooth';
-import { NativeBluetooth } from 'nsh-bluetooth/native';
+import { Central, parseUuid } from 'nsh-bluetooth';
 import { rustBackend } from 'nsh-bluetooth/rust';
 import { deadline, Session, type Status } from './protocol';
 
-async function find(stream: ScanStream) {
-  for await (const item of stream) {
-    const name = item.advertisement.localName || item.name;
-    if (name === 'XFPT01' || name === 'XFPT01A') return item.id;
-  }
-  throw new Error('未发现打印机，请确认已开机');
+export function adapter() {
+  return new Central(rustBackend());
 }
 
-export async function connect(update: (state: Status) => void, lost: () => void) {
-  const permissions = new NativeBluetooth();
-  if (await permissions.requestPermission() !== 'granted') throw new Error('请在系统设置中允许蓝牙访问');
-  const central = new Central(rustBackend());
-  const state = await central.state();
-  if (state === 'poweredOff') throw new Error('请先打开系统蓝牙');
-  const stream = await central.scan();
-  const id = await deadline(find(stream), 25000, '未发现 XFPT01，请开机并断开其他设备').finally(() => stream.stop());
+export async function connect(central: Central, id: string, update: (state: Status) => void, lost: () => void) {
   const device = central.device(id);
   const session = new Session({ write: bytes => device.write('ff02', bytes, 'withResponse') }, update);
   let disposed = false;
@@ -31,7 +19,7 @@ export async function connect(update: (state: Status) => void, lost: () => void)
   }
   try {
     await device.connect({ timeout: 12000, maxAttempts: 1 });
-    const services = await device.discoverServices();
+    const services = await deadline(device.discoverServices(), 12000, '读取打印服务超时');
     const chars = services.find(service => service.uuid === parseUuid('ff00'))?.characteristics;
     if (!chars?.some(item => item.uuid === parseUuid('ff02') && item.properties.write) ||
         !chars.some(item => item.uuid === parseUuid('ff03') && item.properties.notify)) {

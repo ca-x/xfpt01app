@@ -74,8 +74,8 @@ export class Session {
     if (this.state.open !== false) throw new Error('请合上纸仓盖');
   }
 
-  async print(raster: Raster, progress: (value: number) => void) {
-    const data = job(raster);
+  async print(raster: Raster, progress: (value: number) => void, marginRows = 80) {
+    const data = job(raster, marginRows);
     await this.refresh();
     this.ready();
     await this.exchange(15, async () => {

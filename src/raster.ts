@@ -69,12 +69,13 @@ export function rasterize(gray: Uint8Array, tone: Tone): Raster {
   return { pixels, rows };
 }
 
-export function job(raster: Raster) {
-  const height = raster.rows + 80;
+export function job(raster: Raster, marginRows = 80) {
+  if (!Number.isInteger(marginRows) || marginRows < 0 || marginRows > 160) throw new Error('底部留白超出范围');
+  const height = raster.rows + marginRows;
   if (!Number.isInteger(raster.rows) || raster.rows < 1 || raster.rows > MAX_ROWS ||
       raster.pixels.length !== raster.rows * STRIDE) throw new Error('点阵尺寸错误');
   return join([new Uint8Array([27,64,31,17,2,3,31,17,11,29,118,48,0,48,0,height & 255,height >> 8]),
-    raster.pixels, new Uint8Array(80 * STRIDE)]);
+    raster.pixels, new Uint8Array(marginRows * STRIDE)]);
 }
 
 function chunk(name: string, content: Uint8Array) {

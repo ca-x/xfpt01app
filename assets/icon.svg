@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="case" x1="0" y1="0" x2="0.38" y2="1">
+      <stop stop-color="#00988B"/>
+      <stop offset="1" stop-color="#00514F"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#CDEDE7"/>
+      <stop offset="0.28" stop-color="#FFFFFF"/>
+    </linearGradient>
+  </defs>
+  <rect x="28" y="28" width="968" height="968" rx="234" fill="url(#case)"/>
+  <rect x="301" y="174" width="422" height="292" rx="48" fill="#E5FAF3"/>
+  <rect x="150" y="320" width="724" height="395" rx="115" fill="#003C3D"/>
+  <rect x="150" y="303" width="724" height="370" rx="115" fill="#83E4CF"/>
+  <circle cx="739" cy="411" r="35" fill="#00605A"/>
+  <circle cx="739" cy="411" r="22" fill="#F9FFAC"/>
+  <rect x="245" y="488" width="534" height="93" rx="46.5" fill="#003C3D"/>
+  <path d="M298 533H726V844L655 807 584 844 512 807 440 844 369 807 298 844Z" fill="url(#paper)"/>
+  <path d="M383 628H641M383 713H555" fill="none" stroke="#00635D" stroke-width="43" stroke-linecap="round"/>
+</svg>
