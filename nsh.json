@@ -1,0 +1,17 @@
+{
+  "name": "口袋打印",
+  "id": "com.cax.xfpt01app",
+  "version": "0.1.0",
+  "theme": "theme.json",
+  "capabilities": {"picker": true},
+  "build": 1,
+  "dependencies": {
+    "nsh-ui": {
+      "github": "native-shell/nsh-ui",
+      "rev": "main"
+    },
+    "nsh-icon": "^0.2.6",
+    "nsh-icon-lucide": "^0.2.6",
+    "nsh-bluetooth": "^0.6.0"
+  }
+}

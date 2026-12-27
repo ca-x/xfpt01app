@@ -1,0 +1,135 @@
+name: Build and release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag, for example v0.1.0
+        required: true
+        type: string
+      platform:
+        description: Platform to rebuild
+        type: choice
+        default: all
+        options: [all, windows, linux, macos, android]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.platform }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: windows, runner: windows-latest, arch: x86_64 }
+          - { platform: linux, runner: ubuntu-24.04, arch: x86_64 }
+          - { platform: macos, runner: macos-latest, arch: arm64 }
+          - { platform: android, runner: ubuntu-24.04, arch: arm64-v8a }
+    concurrency:
+      group: xfpt01-${{ inputs.tag || github.ref_name }}-${{ matrix.platform }}
+      cancel-in-progress: false
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      PLATFORM: ${{ matrix.platform }}
+      ARCH: ${{ matrix.arch }}
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Select target and validate tag
+        id: select
+        if: ${{ !inputs.platform || inputs.platform == 'all' || inputs.platform == matrix.platform }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo 'Expected vMAJOR.MINOR.PATCH'; exit 1; }
+          echo 'enabled=true' >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v6
+        if: steps.select.outputs.enabled == 'true'
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.select.outputs.enabled == 'true'
+        with:
+          targets: ${{ matrix.platform == 'android' && 'aarch64-linux-android' || '' }}
+
+      - name: Linux host dependencies
+        if: steps.select.outputs.enabled == 'true' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libdbus-1-dev libgtk-4-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev clang llvm
+
+      - uses: actions/setup-java@v5
+        if: steps.select.outputs.enabled == 'true' && matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Android NDK
+        if: steps.select.outputs.enabled == 'true' && matrix.platform == 'android'
+        run: |
+          ndk=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
+
+      - uses: native-shell/setup-nsh@v1
+        if: steps.select.outputs.enabled == 'true'
+        with:
+          version: '0.11.1'
+          components: ${{ matrix.platform == 'android' && 'android' || '' }}
+
+      - name: Build without a physical device
+        id: build
+        if: steps.select.outputs.enabled == 'true'
+        run: |
+          args=()
+          if [[ "$PLATFORM" == android ]]; then args+=(--abi "$ARCH"); fi
+          if [[ "$PLATFORM" == macos ]]; then args+=(--sign -); fi
+          nsh package App.tsx --target "$PLATFORM" --app-version "${TAG#v}" --build "$GITHUB_RUN_NUMBER" --out out "${args[@]}"
+          mkdir -p dist
+          prefix="dist/xfpt01app-$TAG-$PLATFORM-$ARCH"
+          case "$PLATFORM" in
+            windows)
+              if compgen -G 'out/*.zip' > /dev/null; then
+                cp out/*.zip "$prefix.zip"
+              else
+                (cd out && 7z a "../$prefix.zip" ./*)
+              fi ;;
+            linux) cp out/*.tar.gz "$prefix.tar.gz" ;;
+            macos) ditto -c -k --keepParent out/*.app "$prefix.zip" ;;
+            android) cp out/*.apk "$prefix-debug-signed.apk" ;;
+          esac
+          test -s dist/*
+
+      - name: Keep a downloadable copy
+        uses: actions/upload-artifact@v4
+        if: steps.select.outputs.enabled == 'true'
+        with:
+          name: xfpt01app-${{ matrix.platform }}-${{ matrix.arch }}-${{ github.run_attempt }}
+          path: dist/*
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Publish only this platform
+        if: ${{ !cancelled() && steps.select.outputs.enabled == 'true' && steps.build.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          flags=()
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "口袋打印 $TAG" --notes '各平台独立上传。macOS 为临时签名，Android 为调试签名。' "${flags[@]}" || gh release view "$TAG" >/dev/null
+          fi
+          gh release upload "$TAG" dist/* --clobber

@@ -1,0 +1,7 @@
+.nsh/
+target/
+*.log
+/out/
+/dist/
+*.jks
+*.keystore
